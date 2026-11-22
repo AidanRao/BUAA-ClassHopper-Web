@@ -33,8 +33,11 @@ let authorized: boolean, signed: boolean, reserved: boolean;
 let adDelivery: unknown;
 let textAdDelivery: unknown;
 const beginLogin = vi.fn<BrowserSession["begin"]>();
+const completeLogin = vi.fn<BrowserSession["complete"]>();
 const logout = vi.fn<BrowserSession["logout"]>();
 const posts: Record<string, unknown>[] = [];
+const insideSignWindow = Date.parse("2026-10-27T01:45:00Z");
+const outsideSignWindow = insideSignWindow - 1;
 beforeEach(() => {
   sessionStorage.clear();
   authorized = true;
@@ -44,6 +47,7 @@ beforeEach(() => {
   textAdDelivery = { format: "banner", items: [] };
   posts.length = 0;
   beginLogin.mockReset().mockResolvedValue(undefined);
+  completeLogin.mockReset();
   logout.mockReset();
   vi.stubGlobal("scrollTo", vi.fn());
   vi.stubGlobal(
@@ -78,15 +82,6 @@ beforeEach(() => {
       if (path.includes("sign-ins")) {
         const body = JSON.parse(String(init?.body));
         posts.push(body);
-        if (!body.allowOutsideWindow)
-          return Response.json(
-            {
-              code: 0,
-              msg: "时段外",
-              data: { reason: "SIGN_WINDOW_CONFIRMATION_REQUIRED" },
-            },
-            { status: 409 },
-          );
         signed = true;
         return Response.json({ code: 1, data: { alreadySigned: false } });
       }
@@ -98,6 +93,7 @@ afterEach(() => {
   cleanup();
   focusManager.setFocused(undefined);
   onlineManager.setOnline(true);
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 function LocationProbe() {
@@ -134,6 +130,7 @@ function mount(
     clear: vi.fn(),
     logout,
     begin: beginLogin,
+    complete: completeLogin,
   } as unknown as BrowserSession;
   const query = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -555,10 +552,13 @@ describe("mobile routes and course interactions", () => {
       expect(svg?.getAttribute("aria-hidden")).toBe("true");
       if (variant === "detail" && !isSigned)
         await waitFor(() => expect(screen.getByRole("button", { name: "立即签到" }).hasAttribute("disabled")).toBe(false));
+      if (variant === "detail" && isSigned)
+        expect(within(screen.getByRole("dialog")).queryByRole("button", { name: /签到/ })).toBeNull();
     });
   });
 
   it("refreshes a reserved course after manual sign-in and when returning to the schedule", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(outsideSignWindow);
     reserved = true;
     mount("/app/schedule/2026-10-27");
     const status = await screen.findByText("已预约");
@@ -567,14 +567,14 @@ describe("mobile routes and course interactions", () => {
     await waitFor(() => expect(sign.hasAttribute("disabled")).toBe(false));
     fireEvent.click(sign);
     fireEvent.click(await screen.findByRole("button", { name: "仍要签到" }));
-    await waitFor(() => expect(document.querySelector(".detail-status")?.textContent).toBe("已签到"));
+    expect(await screen.findByRole("heading", { name: "签到成功" })).toBeTruthy();
     expect(screen.queryByText("已预约")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "关闭课程详情" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await screen.findAllByText("矩阵理论与应用");
     expect(document.querySelector(".course-status")?.textContent).toBe("已签到");
     expect(screen.queryByText("已预约")).toBeNull();
-    expect(posts.map((value) => value.allowOutsideWindow)).toEqual([false, true]);
+    expect(posts).toEqual([{ date: "2026-10-27", courseScheduleId: "one" }]);
   });
 
   it("opens details over the mounted schedule without resetting scroll and restores focus on close", async () => {
@@ -588,6 +588,8 @@ describe("mobile routes and course interactions", () => {
     const sheet = await screen.findByRole("dialog", { name: "矩阵理论与应用" });
     expect(screen.getByTestId("location").textContent).toBe("/app/schedule/2026-10-27");
     expect(within(sheet).getByText("课程编号")).toBeTruthy();
+    expect(within(sheet).getByText("时间").nextElementSibling?.textContent).toBe("2026-10-27 09:50–10:35");
+    expect(within(sheet).queryByText("日期")).toBeNull();
     expect(within(sheet).queryByRole("button", { name: "刷新状态" })).toBeNull();
     expect(document.querySelector(".course-list")).toBe(list);
     expect(list?.isConnected).toBe(true);
@@ -609,21 +611,23 @@ describe("mobile routes and course interactions", () => {
     expect(screen.getByTestId("location").textContent).toBe("/app/schedule/2026-10-27");
   });
 
-  it("cancels the outside-window confirmation without closing the course sheet or retrying sign-in", async () => {
+  it("cancels the outside-window confirmation without closing the course sheet or sending a sign-in", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(outsideSignWindow);
     mount("/app/schedule/2026-10-27");
     await openCourse();
     const sign = await screen.findByRole("button", { name: "立即签到" });
     await waitFor(() => expect(sign.hasAttribute("disabled")).toBe(false));
     fireEvent.click(sign);
     const confirm = await screen.findByRole("alertdialog");
-    expect(posts).toHaveLength(1);
+    expect(posts).toHaveLength(0);
     fireEvent.click(within(confirm).getByRole("button", { name: "取消" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(screen.getByRole("dialog", { name: "矩阵理论与应用" })).toBeTruthy();
-    expect(posts).toHaveLength(1);
+    expect(posts).toHaveLength(0);
   });
 
   it("refreshes the schedule when a pending sign-in finishes after the sheet closes", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(insideSignWindow);
     const original = vi.mocked(fetch).getMockImplementation()!;
     let finish: (() => void) | undefined;
     vi.mocked(fetch).mockImplementation((input, init) => {
@@ -640,11 +644,47 @@ describe("mobile routes and course interactions", () => {
     const sign = await screen.findByRole("button", { name: "立即签到" });
     await waitFor(() => expect(sign.hasAttribute("disabled")).toBe(false));
     fireEvent.click(sign);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
     await waitFor(() => expect(finish).toBeTypeOf("function"));
     fireEvent.click(screen.getByRole("button", { name: "关闭课程详情" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     finish!();
     await waitFor(() => expect(document.querySelector(".course-status")?.textContent).toBe("已签到"));
+  });
+
+  it("shows the campus rejection with close and retry actions", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(outsideSignWindow);
+    const original = vi.mocked(fetch).getMockImplementation()!;
+    const postSignIn = vi.fn(() => Promise.resolve(Response.json({
+      code: 0,
+      msg: "签到时间有误！",
+      data: { reason: "SIGN_REJECTED" },
+    }, { status: 409 })));
+    vi.mocked(fetch).mockImplementation((input, init) => {
+      if (!String(input).includes("sign-ins")) return original(input, init);
+      return postSignIn();
+    });
+    mount("/app/schedule/2026-10-27");
+    const sheet = await openCourse();
+    const sign = await within(sheet).findByRole("button", { name: "立即签到" });
+    await waitFor(() => expect(sign.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(sign);
+    fireEvent.click(await screen.findByRole("button", { name: "仍要签到" }));
+    expect(await within(sheet).findByRole("heading", { name: "签到失败" })).toBeTruthy();
+    expect(await within(sheet).findByText("签到时间有误！")).toBeTruthy();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    const retry = within(sheet).getByRole("button", { name: "重试" });
+    expect(retry.classList.contains("border")).toBe(true);
+    expect(within(sheet).getByRole("button", { name: "关闭" }).classList.contains("bg-primary")).toBe(true);
+    fireEvent.click(retry);
+    fireEvent.click(await screen.findByRole("button", { name: "取消" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(postSignIn).toHaveBeenCalledTimes(1);
+    fireEvent.click(retry);
+    fireEvent.click(await screen.findByRole("button", { name: "仍要签到" }));
+    await waitFor(() => expect(postSignIn).toHaveBeenCalledTimes(2));
+    fireEvent.click(await within(sheet).findByRole("button", { name: "关闭" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("uses SSO logout from the account page", () => {
@@ -711,7 +751,8 @@ describe("mobile routes and course interactions", () => {
     await waitFor(() =>
       expect(beginLogin).toHaveBeenCalledExactlyOnceWith("/app/account"),
     );
-    expect(screen.getByText("正在前往 统一身份认证…")).toBeTruthy();
+    const status = screen.getByText("正在前往统一身份认证…");
+    expect(status.closest("section")?.querySelector(".lucide-loader-circle")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "去登录" })).toBeNull();
   });
   it("starts SSO automatically for direct login links under Strict Mode", async () => {
@@ -724,6 +765,7 @@ describe("mobile routes and course interactions", () => {
   });
   it("waits for session restoration instead of starting a second login", () => {
     mount("/app/login?returnTo=%2Fapp%2Faccount", "loading");
+    expect(screen.getByText("正在恢复登录…")).toBeTruthy();
     expect(beginLogin).not.toHaveBeenCalled();
     cleanup();
     mount("/app/login?returnTo=%2Fapp%2Faccount", "ready");
@@ -742,6 +784,21 @@ describe("mobile routes and course interactions", () => {
     await waitFor(() => expect(beginLogin).toHaveBeenCalledTimes(2));
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByRole("button", { name: "重试" })).toBeNull();
+  });
+  it("shows the login spinner on the OAuth callback until an error arrives", async () => {
+    const currentUrl = window.location.href;
+    completeLogin.mockRejectedValueOnce(new Error("登录请求已过期"));
+    try {
+      mount("/oauth/callback", "loading");
+      const status = screen.getByText("正在完成登录…");
+      expect(status.closest("section")?.querySelector(".lucide-loader-circle")).toBeTruthy();
+      const error = await screen.findByText("登录请求已过期");
+      expect(error.closest("section")?.querySelector(".lucide-loader-circle")).toBeNull();
+      expect(screen.getByRole("link", { name: "重新登录" })).toBeTruthy();
+      expect(completeLogin).toHaveBeenCalledTimes(1);
+    } finally {
+      history.replaceState(history.state, "", currentUrl);
+    }
   });
   it("uses the SSO avatar_url field and falls back when an image cannot load", () => {
     mount("/app/account", "ready", {
@@ -791,27 +848,42 @@ describe("mobile routes and course interactions", () => {
     mount("/app/schedule/2026-10-27");
     await waitFor(() => expect(window.scrollTo).toHaveBeenCalledWith(0, 120));
   });
-  it("opens a course sheet without navigation and only retries sign-in after confirmation", async () => {
+  it("switches the same sheet from pending to success while the schedule refresh is pending", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(outsideSignWindow);
+    const original = vi.mocked(fetch).getMockImplementation()!;
+    let finishSignIn: (() => void) | undefined;
+    let finishRefresh: (() => void) | undefined;
+    vi.mocked(fetch).mockImplementation((input, init) => {
+      if (String(input).includes("sign-ins"))
+        return new Promise<Response>((resolve) => {
+          finishSignIn = () => resolve(original(input, init));
+        });
+      if (String(input).includes("course-schedules") && posts.length)
+        return new Promise<Response>((resolve) => {
+          finishRefresh = () => resolve(Response.json({ code: 0, msg: "暂时无法获取课表", data: null }, { status: 502 }));
+        });
+      return original(input, init);
+    });
     mount("/app/schedule/2026-10-27");
-    await openCourse();
+    const sheet = await openCourse();
     const sign = await screen.findByRole("button", { name: "立即签到" });
     await waitFor(() => expect(sign.hasAttribute("disabled")).toBe(false));
     fireEvent.click(sign);
     const confirm = await screen.findByRole("button", { name: "仍要签到" });
-    expect(posts).toHaveLength(1);
+    expect(finishSignIn).toBeUndefined();
     fireEvent.click(confirm);
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "已签到" }).hasAttribute("disabled"),
-      ).toBe(true),
-    );
-    expect(posts.map((value) => value.allowOutsideWindow)).toEqual([
-      false,
-      true,
-    ]);
-    fireEvent.click(screen.getByRole("button", { name: "关闭课程详情" }));
+    expect(await within(sheet).findByRole("heading", { name: "正在签到…" })).toBeTruthy();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(within(sheet).queryByRole("button", { name: "立即签到" })).toBeNull();
+    await waitFor(() => expect(finishSignIn).toBeTypeOf("function"));
+    act(() => finishSignIn!());
+    expect(await within(sheet).findByRole("heading", { name: "签到成功" })).toBeTruthy();
+    expect(posts).toEqual([{ date: "2026-10-27", courseScheduleId: "one" }]);
+    await waitFor(() => expect(finishRefresh).toBeTypeOf("function"));
+    act(() => finishRefresh!());
+    fireEvent.click(within(sheet).getByRole("button", { name: "关闭" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(screen.getByRole("region", { name: "当日课程" })).toBeTruthy();
+    expect(await screen.findByText("暂时无法获取课表")).toBeTruthy();
   });
   it("shows login and App authorization prompts without a loginName input", async () => {
     mount("/app/schedule/2026-10-27", "guest");

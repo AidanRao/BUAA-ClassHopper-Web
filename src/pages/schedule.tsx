@@ -99,7 +99,7 @@ function DaySchedule({ date, authorization }: {
       />
     );
   if (query.isPending) return <LoadingRows />;
-  if (query.error) {
+  if (query.error && (!query.data || !selected)) {
     const authError =
       query.error instanceof ApiError &&
       query.error.reason?.startsWith("ICLASS_AUTHORIZATION");
@@ -126,7 +126,7 @@ function DaySchedule({ date, authorization }: {
   const courses = [...query.data.items].sort(
     (a, b) => courseTime(a.classBeginTime) - courseTime(b.classBeginTime),
   );
-  if (!courses.length)
+  if (!courses.length && !selected)
     return (
       <Message title="当天没有课程">
         <Button

@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CircleAlert, CircleCheck, LoaderCircle } from "lucide-react";
 import { useSession } from "@/auth/context";
 import { api, ApiError } from "@/lib/api";
-import { timeLabel } from "@/lib/dates";
-import type { Schedule } from "@/lib/types";
+import { timeLabel, withinWindow } from "@/lib/dates";
+import type { Course, Schedule } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { CourseStatus } from "@/components/course-status";
 import { ConfirmDialog } from "@/components/ui/alert-dialog";
@@ -25,8 +26,7 @@ export function CourseDetailSheet({ date, id, authorization, onClose, returnFocu
 }) {
   const { manager, profile } = useSession();
   const client = useQueryClient();
-  const [confirm, setConfirm] = useState(false),
-    [feedback, setFeedback] = useState("");
+  const [confirm, setConfirm] = useState(false);
   const key = scheduleKey(profile!.id, date);
   const query = useQuery({
     queryKey: key,
@@ -39,45 +39,38 @@ export function CourseDetailSheet({ date, id, authorization, onClose, returnFocu
     retry: false,
   });
   const mutation = useMutation({
-    mutationFn: (outside: boolean) =>
+    mutationFn: (course: Course) =>
       api<{ alreadySigned: boolean }>("/v1/iclass/sign-ins", manager, {
         method: "POST",
         body: JSON.stringify({
           date,
-          courseScheduleId: id,
-          allowOutsideWindow: outside,
+          courseScheduleId: course.courseScheduleId,
         }),
       }),
     retry: false,
-    onSuccess: async (result) => {
-      setConfirm(false);
-      setFeedback(result.alreadySigned ? "该课程已签到" : "签到成功");
-      await client.invalidateQueries({ queryKey: key });
-    },
-    onError: async (error) => {
-      if (
-        error instanceof ApiError &&
-        error.reason === "SIGN_WINDOW_CONFIRMATION_REQUIRED"
-      ) {
-        setConfirm(true);
-        return;
-      }
-      setConfirm(false);
-      setFeedback(
-        error instanceof Error ? error.message : "请求失败，请刷新课表查看",
-      );
-      await client.invalidateQueries({ queryKey: key });
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: key });
     },
   });
   const course = query.data?.items.find((item) => item.courseScheduleId === id);
+  const signInCourse = course ?? mutation.variables;
+  const startSignIn = () => {
+    setConfirm(false);
+    if (signInCourse) mutation.mutate(signInCourse);
+  };
+  const requestSignIn = () => {
+    if (!signInCourse) return;
+    if (withinWindow(signInCourse, Date.now())) startSignIn();
+    else setConfirm(true);
+  };
   const renderSheet = (content: ReactNode, actions?: ReactNode) => (
     <Sheet
       open
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={course?.courseName ?? "课程详情"}
-      titleAside={course && <CourseStatus course={course} variant="detail" />}
+      title={mutation.variables?.courseName ?? course?.courseName ?? "课程详情"}
+      titleAside={mutation.isIdle && course && <CourseStatus course={course} variant="detail" />}
       className="course-sheet"
       closeLabel="关闭课程详情"
       onCloseAutoFocus={(event) => {
@@ -91,15 +84,51 @@ export function CourseDetailSheet({ date, id, authorization, onClose, returnFocu
         open={confirm}
         onOpenChange={setConfirm}
         title="当前不在签到时间内"
-        description={course
-          ? `允许签到的时间为课前 10 分钟至课程结束（北京时间）。\n本节课程：${date} ${timeLabel(course.classBeginTime)}–${timeLabel(course.classEndTime)}\n是否仍要尝试签到？`
+        description={signInCourse
+          ? `建议在课前 5 分钟至下课前签到。\n本节课程：${date} ${timeLabel(signInCourse.classBeginTime)}–${timeLabel(signInCourse.classEndTime)}（北京时间）`
           : ""}
         action="仍要签到"
-        pending={mutation.isPending}
-        onConfirm={() => mutation.mutate(true)}
+        onConfirm={startSignIn}
       />
     </Sheet>
   );
+  if (mutation.isPending)
+    return renderSheet(
+      <Message
+        className="course-sign-message"
+        title="正在签到…"
+        icon={
+          <span aria-hidden="true" className="block motion-safe:animate-spin">
+            <LoaderCircle size={32} />
+          </span>
+        }
+      />,
+    );
+  if (mutation.isSuccess)
+    return renderSheet(
+      <Message
+        className="course-sign-message"
+        title={mutation.data.alreadySigned ? "该课程已签到" : "签到成功"}
+        icon={<CircleCheck size={32} aria-hidden="true" className="text-[var(--green-11)]" />}
+      />,
+      <Button className="w-full" onClick={onClose}>关闭</Button>,
+    );
+  if (mutation.isError) {
+    const resultUnknown = !(mutation.error instanceof ApiError) ||
+      mutation.error.reason === "SIGN_RESULT_UNKNOWN";
+    return renderSheet(
+      <Message
+        className="course-sign-message"
+        title={resultUnknown ? "签到结果未确认" : "签到失败"}
+        description={resultUnknown ? "请刷新课表查看签到状态。" : mutation.error.message}
+        icon={<CircleAlert size={32} aria-hidden="true" className="text-[var(--amber-11)]" />}
+      />,
+      <div className="grid grid-cols-2 gap-2">
+        <Button variant="outline" onClick={requestSignIn}>重试</Button>
+        <Button onClick={onClose}>关闭</Button>
+      </div>,
+    );
+  }
   if (
     authorization.isPending ||
     (authorization.data?.authorized && query.isPending)
@@ -142,49 +171,37 @@ export function CourseDetailSheet({ date, id, authorization, onClose, returnFocu
     );
   const signed = course.signStatus === 1;
   return renderSheet(
-    <>
-      <dl className="detail-fields">
+    <dl className="detail-fields">
+      <div>
+        <dt>时间</dt>
+        <dd>
+          {date} {timeLabel(course.classBeginTime)}–{timeLabel(course.classEndTime)}
+        </dd>
+      </div>
+      <div>
+        <dt>任课教师</dt>
+        <dd>{course.teacherName.join("、") || "未提供"}</dd>
+      </div>
+      <div>
+        <dt>上课地点</dt>
+        <dd>{course.classroomName.join("、") || "未提供"}</dd>
+      </div>
+      {course.courseNum && (
         <div>
-          <dt>日期</dt>
-          <dd>{date}</dd>
+          <dt>课程编号</dt>
+          <dd>{course.courseNum}</dd>
         </div>
-        <div>
-          <dt>时间</dt>
-          <dd>
-            {timeLabel(course.classBeginTime)}–{timeLabel(course.classEndTime)}
-          </dd>
-        </div>
-        <div>
-          <dt>任课教师</dt>
-          <dd>{course.teacherName.join("、") || "未提供"}</dd>
-        </div>
-        <div>
-          <dt>上课地点</dt>
-          <dd>{course.classroomName.join("、") || "未提供"}</dd>
-        </div>
-        {course.courseNum && (
-          <div>
-            <dt>课程编号</dt>
-            <dd>{course.courseNum}</dd>
-          </div>
-        )}
-      </dl>
-      {feedback && (
-        <p className="mt-3 text-sm leading-6" role="status">
-          {feedback}
-        </p>
       )}
-    </>,
-    <Button
-      className="w-full"
-      data-analytics-id="sign-in"
-      disabled={signed || mutation.isPending || query.isFetching}
-      onClick={() => {
-        setFeedback("");
-        mutation.mutate(false);
-      }}
-    >
-      {signed ? "已签到" : mutation.isPending ? "正在签到…" : "立即签到"}
-    </Button>,
+    </dl>,
+    !signed && (
+      <Button
+        className="w-full"
+        data-analytics-id="sign-in"
+        disabled={query.isFetching}
+        onClick={requestSignIn}
+      >
+        立即签到
+      </Button>
+    ),
   );
 }

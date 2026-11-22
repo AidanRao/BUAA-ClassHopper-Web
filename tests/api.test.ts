@@ -20,15 +20,15 @@ describe("browser business transport", () => {
     );
     await expect(api("/announcement")).rejects.toThrow("服务返回无效数据");
   });
-  it("never replays sign-ins and preserves machine-readable confirmation", async () => {
+  it("never replays sign-ins and preserves the rejection reason", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>
         Response.json(
           {
             code: 0,
-            msg: "时段外",
-            data: { reason: "SIGN_WINDOW_CONFIRMATION_REQUIRED" },
+            msg: "iClass 拒绝本次签到",
+            data: { reason: "SIGN_REJECTED" },
           },
           { status: 409 },
         ),
@@ -41,7 +41,7 @@ describe("browser business transport", () => {
     await expect(
       api("/v1/iclass/sign-ins", manager, { method: "POST", body: "{}" }),
     ).rejects.toMatchObject({
-      reason: "SIGN_WINDOW_CONFIRMATION_REQUIRED",
+      reason: "SIGN_REJECTED",
     } satisfies Partial<ApiError>);
     expect(fetch).toHaveBeenCalledTimes(1);
   });

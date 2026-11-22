@@ -43,7 +43,7 @@ export const withinWindow = (
   course: { classBeginTime: string; classEndTime: string },
   now: number,
 ) =>
-  now >= courseTime(course.classBeginTime) - 600_000 &&
+  now >= courseTime(course.classBeginTime) - 5 * 60_000 &&
   now <= courseTime(course.classEndTime);
 export function safeReturnTo(value: string | null | undefined): string {
   if (

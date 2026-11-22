@@ -32,7 +32,8 @@ describe("Beijing dates and routing", () => {
       classBeginTime: "2026-10-27 09:50:00",
       classEndTime: "2026-10-27 10:35:00",
     };
-    expect(withinWindow(course, Date.parse("2026-10-27T01:40:00Z"))).toBe(true);
+    expect(withinWindow(course, Date.parse("2026-10-27T01:44:59.999Z"))).toBe(false);
+    expect(withinWindow(course, Date.parse("2026-10-27T01:45:00Z"))).toBe(true);
     expect(withinWindow(course, Date.parse("2026-10-27T02:35:00Z"))).toBe(true);
     expect(withinWindow(course, Date.parse("2026-10-27T02:35:00.001Z"))).toBe(
       false,

@@ -703,6 +703,10 @@ a.text-banner-row:focus-visible {
 .course-sheet .detail-fields {
   margin: 0;
 }
+.course-sign-message {
+  min-height: 100%;
+  padding: 16px;
+}
 .course-sheet .detail-fields > div {
   padding: 12px 0;
 }

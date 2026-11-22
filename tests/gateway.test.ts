@@ -39,7 +39,6 @@ describe("Vercel Function gateway", () => {
     const body = JSON.stringify({
       date: "2026-10-27",
       courseScheduleId: "123",
-      allowOutsideWindow: true,
     });
     const response = await POST(
       new Request(route("/api/buaa-classhopper/v1/iclass/sign-ins"), {

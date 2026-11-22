@@ -1,9 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
+import { LoaderCircle } from "lucide-react";
 import { useSession } from "@/auth/context";
 import { safeReturnTo } from "@/lib/dates";
 import { Message } from "@/components/feedback";
 import { Button } from "@/components/ui/button";
+
+const loginSpinner = (
+  <span className="grid size-12 place-items-center rounded-full bg-[var(--blue-3)]" aria-hidden="true">
+    <span className="block motion-safe:animate-spin">
+      <LoaderCircle size={24} />
+    </span>
+  </span>
+);
+
 export function LoginPage() {
   const session = useSession(),
     [params] = useSearchParams(),
@@ -27,8 +37,12 @@ export function LoginPage() {
     started.current = true;
     begin();
   }, [session.phase, navigate, returnTo, begin]);
+  const waitingTitle = session.phase === "loading" ? "正在恢复登录…" : "正在前往统一身份认证…";
   return (
-    <Message title={error ? "登录未完成" : "正在前往 统一身份认证…"}>
+    <Message
+      title={error ? "登录未完成" : waitingTitle}
+      icon={error ? undefined : loginSpinner}
+    >
       {error && (
         <>
           <p className="w-full text-sm text-destructive" role="alert">
@@ -61,6 +75,7 @@ export function CallbackPage() {
     <Message
       title={error ? "登录未完成" : "正在完成登录…"}
       description={error ?? undefined}
+      icon={error ? undefined : loginSpinner}
     >
       {error && (
         <Button asChild>
