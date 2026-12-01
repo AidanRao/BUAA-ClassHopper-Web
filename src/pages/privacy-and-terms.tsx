@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import "./privacy-and-terms.css";
+import "./public-document.css";
 
 export function PrivacyAndTermsPage() {
   useEffect(() => {
@@ -7,8 +7,8 @@ export function PrivacyAndTermsPage() {
   }, []);
 
   return (
-    <main className="privacy-page">
-      <article className="privacy-document">
+    <main className="public-document-page">
+      <article className="public-document">
         <header>
           <h1>用户协议与隐私</h1>
           <p className="privacy-meta">更新日期：<time dateTime="2026-10-31">2026 年 10 月 31 日</time></p>

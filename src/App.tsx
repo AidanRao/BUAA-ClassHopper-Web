@@ -27,6 +27,7 @@ const AnnouncementDetailPage = lazy(() =>
 import { AccountPage } from "@/pages/account";
 import { LoginPage, CallbackPage } from "@/pages/login";
 import { HomePage } from "@/pages/home";
+import { OpenSourcePage } from "@/pages/open-source";
 import { PrivacyAndTermsPage } from "@/pages/privacy-and-terms";
 function Layout() {
   const location = useLocation();
@@ -87,6 +88,7 @@ export function App() {
     <Routes>
       <Route path="/" element={<HomePage />} />
       <Route path="/privacy-and-terms" element={<PrivacyAndTermsPage />} />
+      <Route path="/open-source" element={<OpenSourcePage />} />
       <Route path="/oauth/callback" element={<CallbackPage />} />
       <Route
         path="/app"

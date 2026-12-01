@@ -1,0 +1,88 @@
+.public-document-page {
+  --document-background: var(--gray-1);
+  --document-text: var(--gray-12);
+  --document-secondary: var(--gray-11);
+  --document-border: var(--gray-6);
+  --document-link: var(--blue-11);
+  min-height: 100dvh;
+  background: var(--document-background);
+  color: var(--document-text);
+  font-size: 16px;
+  line-height: 1.85;
+  overflow-wrap: anywhere;
+}
+.public-document {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: max(32px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(48px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+}
+.public-document h1 {
+  margin: 0 0 12px;
+  font-size: 24px;
+  line-height: 1.4;
+  font-weight: 650;
+}
+.public-document h2,
+.public-document h3,
+.privacy-data dt {
+  font-size: 16px;
+  font-weight: 650;
+}
+.public-document h2 {
+  margin: 0 0 20px;
+  scroll-margin-top: 24px;
+}
+.public-document h3 {
+  margin: 24px 0 8px;
+}
+.public-document p,
+.public-document dd {
+  margin: 8px 0 16px;
+}
+.public-document .privacy-meta {
+  margin: 4px 0;
+  color: var(--document-secondary);
+  font-size: 13px;
+}
+.public-document header > p:last-child {
+  margin-top: 24px;
+}
+.public-document header {
+  margin-bottom: 32px;
+}
+.public-document a {
+  color: var(--document-link);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+.public-document a:focus-visible {
+  outline: 1px solid var(--document-link);
+  outline-offset: 4px;
+}
+.public-document section + section {
+  border-top: 1px solid var(--document-border);
+  margin-top: 32px;
+  padding-top: 32px;
+}
+.public-document ul {
+  padding-left: 1.4em;
+  list-style: disc;
+}
+.public-document li + li {
+  margin-top: 10px;
+}
+.privacy-data dt {
+  margin-top: 20px;
+}
+/* Radix Colors grayDark / blueDark, scoped to standalone documents. */
+@media (prefers-color-scheme: dark) {
+  .public-document-page {
+    color-scheme: dark;
+    --document-background: #111111;
+    --document-text: #eeeeee;
+    --document-secondary: #b4b4b4;
+    --document-border: #3a3a3a;
+    --document-link: #70b8ff;
+  }
+}

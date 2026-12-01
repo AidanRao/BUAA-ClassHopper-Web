@@ -1,0 +1,118 @@
+.open-source-page {
+  --repo-card: #fff;
+  --repo-border: #dfe5ee;
+  --repo-action: #edf4ff;
+  --repo-action-hover: #dfedff;
+  --repo-status: var(--gray-3);
+  background: #f6f8fc;
+}
+
+.open-source-content {
+  max-width: 840px;
+  padding-top: max(clamp(28px, 6vw, 64px), env(safe-area-inset-top));
+}
+
+.open-source-content h1 {
+  margin-bottom: 8px;
+  font-size: clamp(28px, 4vw, 38px);
+  line-height: 1.25;
+}
+
+.open-source-content .open-source-intro {
+  margin: 0;
+  color: var(--document-secondary);
+  line-height: 1.65;
+}
+
+.open-source-repositories {
+  display: grid;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.open-source-repositories > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "title" "description" "action";
+  gap: 4px 20px;
+  padding: 16px 18px;
+  border: 1px solid var(--repo-border);
+  border-radius: 16px;
+  background: var(--repo-card);
+}
+
+.open-source-repositories dt {
+  grid-area: title;
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.open-source-repositories > div > dd {
+  margin: 0;
+}
+
+.open-source-description {
+  grid-area: description;
+  color: var(--document-secondary);
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.open-source-repositories > div > .open-source-action {
+  grid-area: action;
+  margin-top: 8px;
+}
+
+.open-source-action a,
+.open-source-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.open-source-action a {
+  min-height: 44px;
+  background: var(--repo-action);
+  font-weight: 550;
+  text-decoration: none;
+}
+
+.open-source-action a:hover,
+.open-source-action a:focus-visible {
+  background: var(--repo-action-hover);
+}
+
+.open-source-status {
+  background: var(--repo-status);
+  color: var(--document-secondary);
+}
+
+@media (min-width: 720px) {
+  .open-source-repositories > div {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "title action" "description action";
+    padding: 20px 22px;
+  }
+
+  .open-source-repositories > div > .open-source-action {
+    align-self: center;
+    justify-self: end;
+    margin-top: 0;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  .open-source-page {
+    --repo-card: #1a202a;
+    --repo-border: #303b4d;
+    --repo-action: #1e304b;
+    --repo-action-hover: #263e5f;
+    --repo-status: #252d3a;
+    background: #121720;
+  }
+}

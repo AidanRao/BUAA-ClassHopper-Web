@@ -6,6 +6,7 @@ import { App } from "./App";
 import { BrowserSession } from "./auth/session";
 import { SessionContext } from "./auth/context";
 import { HomePage } from "./pages/home";
+import { OpenSourcePage } from "./pages/open-source";
 import { PrivacyAndTermsPage } from "./pages/privacy-and-terms";
 import type { PublicConfig } from "./lib/types";
 import { analytics } from "./lib/analytics";
@@ -65,6 +66,8 @@ if (location.pathname === "/") {
   root.render(<HomePage />);
 } else if (/^\/privacy-and-terms\/?$/.test(location.pathname)) {
   root.render(<PrivacyAndTermsPage />);
+} else if (/^\/open-source\/?$/.test(location.pathname)) {
+  root.render(<OpenSourcePage />);
 } else {
   void start().catch((error: unknown) =>
     root.render(

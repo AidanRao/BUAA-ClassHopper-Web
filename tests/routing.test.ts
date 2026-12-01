@@ -31,6 +31,8 @@ describe("Vercel platform routing", () => {
       "/",
       "/privacy-and-terms",
       "/privacy-and-terms/",
+      "/open-source",
+      "/open-source/",
       "/app",
       "/app/",
       "/app/login",

@@ -132,7 +132,10 @@ export function HomePage() {
 
       <footer className="home-footer home-container">
         <span className="home-footer-brand">BUAA ClassHopper</span>
-        <a href="/privacy-and-terms">用户协议与隐私政策</a>
+        <nav className="home-footer-links" aria-label="关于项目">
+          <a href="/privacy-and-terms">用户协议与隐私政策</a>
+          <a href="/open-source">开源情况</a>
+        </nav>
       </footer>
     </div>
   );

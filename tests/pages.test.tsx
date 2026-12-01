@@ -803,6 +803,11 @@ describe("mobile routes and course interactions", () => {
     for (const link of screen.getAllByRole("link", { name: "进入网页版" })) {
       expect(link.getAttribute("href")).toBe("/app");
     }
+    const footerLinks = within(screen.getByRole("navigation", { name: "关于项目" })).getAllByRole("link");
+    expect(footerLinks.map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
+      ["用户协议与隐私政策", "/privacy-and-terms"],
+      ["开源情况", "/open-source"],
+    ]);
     expect(screen.queryByRole("navigation", { name: "主导航" })).toBeNull();
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -817,6 +822,27 @@ describe("mobile routes and course interactions", () => {
       .toBe("mailto:aidan.06233@gmail.com");
     expect(screen.queryByRole("navigation", { name: "主导航" })).toBeNull();
     expect(document.title).toBe("用户协议与隐私 | BUAA ClassHopper");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it.each(["/open-source", "/open-source/"])("shows repository availability at %s without a session", (path) => {
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <App />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("heading", { level: 1, name: "开源情况" })).toBeTruthy();
+    expect(screen.getAllByRole("term").map((term) => term.textContent))
+      .toEqual(["安卓端仓库", "后端仓库", "网页端仓库"]);
+    expect(screen.getByText(/面向北航学生的 Android 客户端/)).toBeTruthy();
+    expect(screen.getByText(/网页端授权、公告和版本管理/)).toBeTruthy();
+    expect(screen.getByText(/完成授权后可查询课表和签到/)).toBeTruthy();
+    expect(screen.getByText("暂未公开，敬请期待")).toBeTruthy();
+    expect(screen.getAllByRole("link")).toHaveLength(2);
+    expect(screen.getByRole("link", { name: "GitHub · api-platform" }).getAttribute("href"))
+      .toBe("https://github.com/AidanRao/api-platform");
+    expect(screen.getByRole("link", { name: "GitHub · BUAA-ClassHopper-Web" }).getAttribute("href"))
+      .toBe("https://github.com/AidanRao/BUAA-ClassHopper-Web");
+    expect(document.title).toBe("开源情况 | BUAA ClassHopper");
     expect(fetch).not.toHaveBeenCalled();
   });
   it("opens the application at /app and keeps all navigation under that prefix", () => {
