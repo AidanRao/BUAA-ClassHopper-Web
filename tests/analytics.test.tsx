@@ -341,6 +341,42 @@ describe("Web analytics integration with the installed SDK", () => {
     expect(batches[0].identity.web_id).toBe(batches[0].identity.anonymous_id);
   });
 
+  it.each([true, false])("waits for a saved session to settle before tracking the first page (restored: %s)", async (restored) => {
+    const previous = create();
+    previous.visit("/");
+    await previous.flush();
+    const webId = batches[0].identity.web_id;
+    previous.dispose();
+    batches.length = 0;
+
+    let finishProfile!: (response: Response) => void;
+    const profileResponse = new Promise<Response>((resolve) => { finishProfile = resolve; });
+    vi.mocked(fetch).mockImplementationOnce(async () => Response.json({
+      access_token: "secret-access", refresh_token: "secret-refresh", expires_in: 1800,
+    })).mockImplementationOnce(() => profileResponse);
+    localStorage.setItem("classhopper.session.v1", JSON.stringify({ subject: "user-1", refreshToken: "old-refresh" }));
+    const session = new BrowserSession({ ssoIssuer: "https://sso.example.com", clientId: "classhopper" });
+    const reporter = create();
+    const restoration = session.initialize();
+    reporter.bindSession(session, restoration);
+    history.replaceState(null, "", "/app/schedule/2026-12-01");
+    reporter.visit(location.pathname);
+    reporter.visit(location.pathname);
+    reporter.captureError(new Error("Initial render failed"));
+    await reporter.flush();
+    expect(events()).toEqual([]);
+
+    finishProfile(restored ? Response.json({ id: "user-1" }) : new Response(null, { status: 503 }));
+    await restoration;
+    await reporter.flush();
+    expect(events().map((event) => event.event_name)).toEqual(["page_view", "js_error"]);
+    expect(batches[0].identity).toEqual({
+      user_id: restored ? "user-1" : webId,
+      web_id: webId,
+      anonymous_id: webId,
+    });
+  });
+
   it("captures render failures before the first route effect commits", async () => {
     const reporter = create();
     history.replaceState(null, "", "/app/account");

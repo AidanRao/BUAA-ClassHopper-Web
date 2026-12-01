@@ -35,7 +35,6 @@ async function start() {
   )
     throw new Error("站点配置无效");
   const session = new BrowserSession(config);
-  analytics?.bindSession(session);
   const queries = new QueryClient({
     defaultOptions: {
       queries: { retry: false, refetchOnWindowFocus: true },
@@ -46,7 +45,8 @@ async function start() {
     void queries.cancelQueries({ queryKey: ["private"] });
     queries.removeQueries({ queryKey: ["private"] });
   };
-  if (location.pathname !== "/oauth/callback") void session.initialize();
+  const restoration = location.pathname !== "/oauth/callback" ? session.initialize() : undefined;
+  analytics?.bindSession(session, restoration);
   root.render(
     <StrictMode>
       <QueryClientProvider client={queries}>

@@ -3,6 +3,7 @@ import { version } from "../../package.json";
 import type { BrowserSession } from "@/auth/session";
 
 export const analyticsEndpoint = "https://events.aidanrao.top/v1/events";
+type SignInOutcome = "success" | "already_signed" | "failure" | "unknown";
 
 function pageForPath(path: string) {
   if (path === "/") return { pageId: "home", pageName: "首页" };
@@ -31,6 +32,9 @@ export class WebAnalytics {
   private webId: string | null = null;
   private subject: string | null = null;
   private pathname = "";
+  private restoringSession = false;
+  private readonly pendingErrors: { error: unknown; extra: JsonObject }[] = [];
+  private readonly pendingAdEvents: { name: string; properties: JsonObject }[] = [];
   private enabled = true;
 
   constructor(appId: string) {
@@ -53,10 +57,10 @@ export class WebAnalytics {
     }
   }
 
-  private updateIdentity() {
+  private updateIdentity(subject = this.subject) {
     if (!this.webId) return;
     this.sdk.setIdentity({
-      user_id: this.subject ?? this.webId,
+      user_id: subject ?? this.webId,
       web_id: this.webId,
       // Preserve the SDK field without creating a second browser identifier.
       anonymous_id: this.webId,
@@ -84,13 +88,13 @@ export class WebAnalytics {
 
   visit(pathname: string) {
     this.safely(() => {
+      this.pathname = pathname;
+      if (this.restoringSession) return;
       const page = pageForPath(pathname);
       if (!page) {
         this.sdk.stopAutoTracking();
-        this.pathname = pathname;
         return;
       }
-      this.pathname = pathname;
       this.ensureWebId();
       this.updateIdentity();
       this.sdk.startAutoTracking({
@@ -112,7 +116,7 @@ export class WebAnalytics {
     });
   }
 
-  bindSession(session: Pick<BrowserSession, "snapshot" | "subscribe">) {
+  bindSession(session: Pick<BrowserSession, "snapshot" | "subscribe">, restoration?: Promise<void>) {
     const sync = () => {
       this.safely(() => {
         const state = session.snapshot();
@@ -125,14 +129,68 @@ export class WebAnalytics {
     sync();
     const unsubscribe = session.subscribe(sync);
     this.subscriptions.add(unsubscribe);
+    if (restoration && session.snapshot().phase === "loading") {
+      this.restoringSession = true;
+      const resume = () => {
+        this.restoringSession = false;
+        const errors = this.pendingErrors.splice(0);
+        if (this.pathname) this.visit(this.pathname);
+        for (const { name, properties } of this.pendingAdEvents.splice(0)) {
+          this.safely(() => this.sdk.track(name, properties));
+        }
+        for (const { error, extra } of errors) this.captureError(error, extra);
+      };
+      void restoration.then(resume, resume);
+    }
     return () => {
       this.subscriptions.delete(unsubscribe);
       unsubscribe();
     };
   }
 
+  trackAd(name: "ad_impression" | "ad_click", properties: JsonObject) {
+    const page = pageForPath(window.location.pathname);
+    if (!this.enabled || !page) return;
+    const fields = { ...properties, page_id: page.pageId, schema_version: 1 };
+    if (this.restoringSession) {
+      if (this.pendingAdEvents.length < 100) this.pendingAdEvents.push({ name, properties: fields });
+      return;
+    }
+    this.safely(() => this.sdk.track(name, fields));
+  }
+
+  startSignIn(): ((outcome: SignInOutcome, status?: number) => void) | undefined {
+    if (!this.enabled || this.restoringSession) return;
+    const subject = this.subject;
+    const startedAt = performance.now();
+    let fields: JsonObject | undefined;
+    this.safely(() => {
+      this.ensureWebId();
+      this.updateIdentity();
+      fields = { schema_version: 1, attempt_id: crypto.randomUUID(), page_id: "schedule", source: "page" };
+      this.sdk.track("iclass_sign_started", fields);
+    });
+    return (outcome, status) => this.safely(() => {
+      if (!fields) return;
+      // Stamp the result with the initiating account, even if the request cleared the session.
+      this.updateIdentity(subject);
+      try {
+        this.sdk.track("iclass_sign_finished", {
+          ...fields, outcome, duration_ms: Math.round(performance.now() - startedAt),
+          ...(status === undefined ? {} : { http_status: status }),
+        });
+      } finally {
+        this.updateIdentity();
+      }
+    });
+  }
+
   captureError(error: unknown, extra: JsonObject = {}) {
-    if (!pageForPath(window.location.pathname)) return;
+    if (!this.enabled || !pageForPath(window.location.pathname)) return;
+    if (this.restoringSession) {
+      if (this.pendingErrors.length < 10) this.pendingErrors.push({ error, extra });
+      return;
+    }
     // A failed initial render may never commit the route tracker's effect.
     if (!this.sdk.isAutoTracking) this.visit(window.location.pathname);
     this.safely(() => this.sdk.captureError(error, "react", extra));
@@ -150,6 +208,8 @@ export class WebAnalytics {
   dispose() {
     if (!this.enabled) return;
     this.enabled = false;
+    this.pendingErrors.length = 0;
+    this.pendingAdEvents.length = 0;
     this.subscriptions.forEach((unsubscribe) => unsubscribe());
     this.subscriptions.clear();
     this.releaseRoute();
