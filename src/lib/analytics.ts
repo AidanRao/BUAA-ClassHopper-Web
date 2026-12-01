@@ -1,9 +1,15 @@
 import { Analytics, type JsonObject } from "@aidanrao/event-analytics";
 import { version } from "../../package.json";
 import type { BrowserSession } from "@/auth/session";
+import type { signInWindowState } from "@/lib/dates";
 
 export const analyticsEndpoint = "https://events.aidanrao.top/v1/events";
-type SignInOutcome = "success" | "already_signed" | "failure" | "unknown";
+export type FinishSignIn = (result: {
+  outcome: "success" | "already_signed" | "failure" | "unknown" | "cancelled";
+  confirmation: "not_required" | "accepted" | "declined";
+  duration_ms: number;
+  cancel_reason?: "user_declined";
+}) => void;
 
 function pageForPath(path: string) {
   if (path === "/") return { pageId: "home", pageName: "首页" };
@@ -163,26 +169,27 @@ export class WebAnalytics {
     });
   }
 
-  startSignIn(): ((outcome: SignInOutcome, status?: number) => void) | undefined {
+  requestSignIn(windowState: ReturnType<typeof signInWindowState>): FinishSignIn | undefined {
     if (!this.enabled || this.restoringSession) return;
     const subject = this.subject;
-    const startedAt = performance.now();
     let fields: JsonObject | undefined;
     this.safely(() => {
       this.ensureWebId();
       this.updateIdentity();
-      fields = { schema_version: 1, attempt_id: crypto.randomUUID(), page_id: "schedule", source: "page" };
-      this.sdk.track("iclass_sign_started", fields);
+      fields = {
+        schema_version: 2, attempt_id: crypto.randomUUID(), page_id: "schedule", source: "page",
+        window_state: windowState,
+      };
+      this.sdk.track("iclass_sign_requested", fields);
     });
-    return (outcome, status) => this.safely(() => {
+    return (result) => this.safely(() => {
       if (!fields) return;
       // Stamp the result with the initiating account, even if the request cleared the session.
       this.updateIdentity(subject);
       try {
-        this.sdk.track("iclass_sign_finished", {
-          ...fields, outcome, duration_ms: Math.round(performance.now() - startedAt),
-          ...(status === undefined ? {} : { http_status: status }),
-        });
+        const attempt = fields;
+        fields = undefined;
+        this.sdk.track("iclass_sign_finished", { ...attempt, ...result });
       } finally {
         this.updateIdentity();
       }

@@ -415,9 +415,9 @@ describe("Web analytics integration with the installed SDK", () => {
     reporter.bindSession(session);
     await session.initialize();
     reporter.visit(location.pathname);
-    const finish = reporter.startSignIn()!;
+    const finish = reporter.requestSignIn("before")!;
     session.clear();
-    finish("unknown", 502);
+    finish({ outcome: "unknown", confirmation: "accepted", duration_ms: 50 });
     click("signed-out-click");
     await reporter.flush();
     const signs = batches.flatMap((batch) => batch.events
@@ -425,10 +425,11 @@ describe("Web analytics integration with the installed SDK", () => {
       .map((event) => ({ ...event, userId: batch.identity.user_id })));
     const attemptId = signs[0].properties.attempt_id;
     expect(attemptId).toBeTruthy();
-    expect(signs).toMatchObject([
-      { event_name: "iclass_sign_started", userId: "user-1", properties: { attempt_id: attemptId } },
+    const properties = { schema_version: 2, attempt_id: attemptId, page_id: "schedule", source: "page", window_state: "before" };
+    expect(signs.map(({ event_name, userId, properties }) => ({ event_name, userId, properties }))).toEqual([
+      { event_name: "iclass_sign_requested", userId: "user-1", properties },
       { event_name: "iclass_sign_finished", userId: "user-1", properties: {
-        attempt_id: attemptId, outcome: "unknown", http_status: 502, duration_ms: expect.any(Number),
+        ...properties, outcome: "unknown", confirmation: "accepted", duration_ms: 50,
       } },
     ]);
     expect(clicks()[0].identity.user_id).toBe(clicks()[0].identity.web_id);

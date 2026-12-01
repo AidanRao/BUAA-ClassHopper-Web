@@ -3,8 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, CircleCheck, LoaderCircle } from "lucide-react";
 import { useSession } from "@/auth/context";
 import { api, ApiError } from "@/lib/api";
-import { analytics } from "@/lib/analytics";
-import { timeLabel, withinWindow } from "@/lib/dates";
+import { analytics, type FinishSignIn } from "@/lib/analytics";
+import { signInWindowState, timeLabel } from "@/lib/dates";
 import type { Course, Schedule } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { CourseStatus } from "@/components/course-status";
@@ -22,6 +22,8 @@ function isSignResultUnknown(error: unknown) {
   return !(error instanceof ApiError) || error.reason === "SIGN_RESULT_UNKNOWN";
 }
 
+type SignInAttempt = { course: Course; finish: FinishSignIn | undefined };
+
 export function CourseDetailSheet({ date, id, authorization, onClose, returnFocusTo }: {
   date: string;
   id: string;
@@ -31,7 +33,7 @@ export function CourseDetailSheet({ date, id, authorization, onClose, returnFocu
 }) {
   const { manager, profile } = useSession();
   const client = useQueryClient();
-  const [confirm, setConfirm] = useState(false);
+  const [confirmation, setConfirmation] = useState<SignInAttempt | null>(null);
   const key = scheduleKey(profile!.id, date);
   const query = useQuery({
     queryKey: key,
@@ -44,8 +46,12 @@ export function CourseDetailSheet({ date, id, authorization, onClose, returnFocu
     retry: false,
   });
   const mutation = useMutation({
-    mutationFn: async (course: Course) => {
-      const finish = analytics?.startSignIn();
+    mutationFn: async ({ course, finish, confirmation }: SignInAttempt & {
+      confirmation: "accepted" | "not_required";
+    }) => {
+      const startedAt = performance.now();
+      const report = (outcome: "success" | "already_signed" | "failure" | "unknown") =>
+        finish?.({ outcome, confirmation, duration_ms: Math.round(performance.now() - startedAt) });
       try {
         const result = await api<{ alreadySigned: boolean }>("/v1/iclass/sign-ins", manager, {
           method: "POST",
@@ -54,10 +60,10 @@ export function CourseDetailSheet({ date, id, authorization, onClose, returnFocu
             courseScheduleId: course.courseScheduleId,
           }),
         });
-        finish?.(result.alreadySigned ? "already_signed" : "success");
+        report(result.alreadySigned ? "already_signed" : "success");
         return result;
       } catch (error) {
-        finish?.(isSignResultUnknown(error) ? "unknown" : "failure", error instanceof ApiError ? error.status : undefined);
+        report(isSignResultUnknown(error) ? "unknown" : "failure");
         throw error;
       }
     },
@@ -67,15 +73,16 @@ export function CourseDetailSheet({ date, id, authorization, onClose, returnFocu
     },
   });
   const course = query.data?.items.find((item) => item.courseScheduleId === id);
-  const signInCourse = course ?? mutation.variables;
-  const startSignIn = () => {
-    setConfirm(false);
-    if (signInCourse) mutation.mutate(signInCourse);
-  };
+  const signInCourse = course ?? mutation.variables?.course;
   const requestSignIn = () => {
     if (!signInCourse) return;
-    if (withinWindow(signInCourse, Date.now())) startSignIn();
-    else setConfirm(true);
+    const windowState = signInWindowState(signInCourse, Date.now());
+    const attempt = { course: signInCourse, finish: analytics?.requestSignIn(windowState) };
+    if (windowState === "inside") {
+      mutation.mutate({ ...attempt, confirmation: "not_required" });
+    } else {
+      setConfirmation(attempt);
+    }
   };
   const renderSheet = (content: ReactNode, actions?: ReactNode) => (
     <Sheet
@@ -83,7 +90,7 @@ export function CourseDetailSheet({ date, id, authorization, onClose, returnFocu
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={mutation.variables?.courseName ?? course?.courseName ?? "课程详情"}
+      title={mutation.variables?.course.courseName ?? course?.courseName ?? "课程详情"}
       titleAside={mutation.isIdle && course && <CourseStatus course={course} variant="detail" />}
       className="course-sheet"
       closeLabel="关闭课程详情"
@@ -95,14 +102,24 @@ export function CourseDetailSheet({ date, id, authorization, onClose, returnFocu
       <div className="course-sheet-body">{content}</div>
       {actions && <div className="course-sheet-actions">{actions}</div>}
       <ConfirmDialog
-        open={confirm}
-        onOpenChange={setConfirm}
+        open={confirmation !== null}
+        onOpenChange={(open) => {
+          if (open || !confirmation) return;
+          confirmation.finish?.({
+            outcome: "cancelled", confirmation: "declined", cancel_reason: "user_declined", duration_ms: 0,
+          });
+          setConfirmation(null);
+        }}
         title="当前不在签到时间内"
-        description={signInCourse
-          ? `建议在课前 5 分钟至下课前签到。\n本节课程：${date} ${timeLabel(signInCourse.classBeginTime)}–${timeLabel(signInCourse.classEndTime)}（北京时间）`
+        description={confirmation
+          ? `建议在课前 5 分钟至下课前签到。\n本节课程：${date} ${timeLabel(confirmation.course.classBeginTime)}–${timeLabel(confirmation.course.classEndTime)}（北京时间）`
           : ""}
         action="仍要签到"
-        onConfirm={startSignIn}
+        onConfirm={() => {
+          if (!confirmation) return;
+          setConfirmation(null);
+          mutation.mutate({ ...confirmation, confirmation: "accepted" });
+        }}
       />
     </Sheet>
   );

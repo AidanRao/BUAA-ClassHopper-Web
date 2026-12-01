@@ -39,12 +39,17 @@ export function timeLabel(value: string): string {
       }).format(time)
     : "时间未知";
 }
-export const withinWindow = (
+export function signInWindowState(
   course: { classBeginTime: string; classEndTime: string },
   now: number,
-) =>
-  now >= courseTime(course.classBeginTime) - 5 * 60_000 &&
-  now <= courseTime(course.classEndTime);
+) {
+  const start = courseTime(course.classBeginTime) - 5 * 60_000;
+  const end = courseTime(course.classEndTime);
+  if (!Number.isFinite(now) || !Number.isFinite(start) || !Number.isFinite(end)) return "unknown";
+  if (now < start) return "before";
+  if (now > end) return "after";
+  return "inside";
+}
 export function safeReturnTo(value: string | null | undefined): string {
   if (
     !value ||

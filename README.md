@@ -60,7 +60,7 @@ App 必须在用户明确授权后调用 API Platform 的 `PUT /api/buaa-classho
 
 顶部文字横幅与课表图片广告上报 `ad_impression` 和 `ad_click`，使用广告投放 ID 和同次展示共用的 `show_id`。页面在前台且至少一半广告区域进入视口时计入曝光，图片广告还需加载成功。广告报表使用 public-api 的 `EVENT_ANALYTICS_APP_IDS` 映射查询，Web 构建变量需要与对应环境中 `buaa-classhopper` 的映射值一致。
 
-手动签到在开始执行请求时上报 `iclass_sign_started`，请求结束时上报 `iclass_sign_finished`。两者通过 `attempt_id` 关联，结果区分成功、已签到、失败和结果未确认，并记录耗时。不上传课程信息或服务端错误原文。
+点击手动签到或重试时上报 `iclass_sign_requested`，签到结束或用户取消超时段确认时上报 `iclass_sign_finished`。两者通过 `attempt_id` 关联，每次重试生成新 ID。结束事件记录确认状态、结果和执行耗时，结果区分成功、已签到、失败、结果未确认和取消。Web 不上传网络诊断、课程信息或服务端错误原文。
 
 每条事件携带持久化的浏览器标识 `identity.web_id`；`identity.user_id` 对应常见埋点中的 `user_unique_id`：未登录时使用 `web_id`，验证登录后使用 `profile.id`，退出或失效时恢复为原来的 `web_id`。`identity.anonymous_id` 与 `web_id` 相同，不生成第二个浏览器标识；标签页会话仍由 SDK 管理。浏览器标识按接收地址和 App ID 隔离保存在 localStorage，存储受限时退化为页面内存，清除站点数据后会重新生成。独立打开首页不会初始化 SSO，因此使用 `web_id` 作为用户身份。访客事件也计入用户数与留存；已经上报的访客事件不会自动合并到登录账号。
 

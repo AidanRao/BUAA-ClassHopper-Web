@@ -14,10 +14,10 @@ import { focusManager, onlineManager, QueryClient, QueryClientProvider } from "@
 import { App } from "../src/App";
 import { SessionContext } from "../src/auth/context";
 import type { BrowserSession, SessionState } from "../src/auth/session";
-const { trackAd, startSignIn, finishSignInAnalytics } = vi.hoisted(() => ({
-  trackAd: vi.fn(), startSignIn: vi.fn(), finishSignInAnalytics: vi.fn(),
+const { trackAd, requestSignIn, finishSignInAnalytics } = vi.hoisted(() => ({
+  trackAd: vi.fn(), requestSignIn: vi.fn(), finishSignInAnalytics: vi.fn(),
 }));
-vi.mock("../src/lib/analytics", () => ({ analytics: { trackAd, startSignIn } }));
+vi.mock("../src/lib/analytics", () => ({ analytics: { trackAd, requestSignIn } }));
 
 const course = {
   courseScheduleId: "one",
@@ -52,7 +52,7 @@ beforeEach(() => {
   textAdDelivery = { format: "banner", items: [] };
   posts.length = 0;
   trackAd.mockClear();
-  startSignIn.mockReset().mockReturnValue(finishSignInAnalytics);
+  requestSignIn.mockReset().mockReturnValue(finishSignInAnalytics);
   finishSignInAnalytics.mockClear();
   beginLogin.mockReset().mockResolvedValue(undefined);
   completeLogin.mockReset();
@@ -687,11 +687,15 @@ describe("mobile routes and course interactions", () => {
     fireEvent.click(sign);
     const confirm = await screen.findByRole("alertdialog");
     expect(posts).toHaveLength(0);
+    expect(requestSignIn.mock.calls).toEqual([["before"]]);
+    expect(finishSignInAnalytics).not.toHaveBeenCalled();
     fireEvent.click(within(confirm).getByRole("button", { name: "取消" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(screen.getByRole("dialog", { name: "矩阵理论与应用" })).toBeTruthy();
     expect(posts).toHaveLength(0);
-    expect(startSignIn).not.toHaveBeenCalled();
+    expect(finishSignInAnalytics.mock.calls).toEqual([[{
+      outcome: "cancelled", confirmation: "declined", cancel_reason: "user_declined", duration_ms: 0,
+    }]]);
   });
 
   it("refreshes the schedule when a pending sign-in finishes after the sheet closes", async () => {
@@ -718,8 +722,10 @@ describe("mobile routes and course interactions", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     finish!();
     await waitFor(() => expect(document.querySelector(".course-status")?.textContent).toBe("已签到"));
-    expect(startSignIn).toHaveBeenCalledTimes(1);
-    expect(finishSignInAnalytics).toHaveBeenCalledWith("success");
+    expect(requestSignIn).toHaveBeenCalledTimes(1);
+    expect(finishSignInAnalytics).toHaveBeenCalledWith({
+      outcome: "success", confirmation: "not_required", duration_ms: expect.any(Number),
+    });
   });
 
   it("shows the campus rejection with close and retry actions", async () => {
@@ -742,7 +748,9 @@ describe("mobile routes and course interactions", () => {
     fireEvent.click(await screen.findByRole("button", { name: "仍要签到" }));
     expect(await within(sheet).findByRole("heading", { name: "签到失败" })).toBeTruthy();
     expect(await within(sheet).findByText("签到时间有误！")).toBeTruthy();
-    expect(finishSignInAnalytics).toHaveBeenCalledWith("failure", 409);
+    expect(finishSignInAnalytics).toHaveBeenCalledWith({
+      outcome: "failure", confirmation: "accepted", duration_ms: expect.any(Number),
+    });
     expect(screen.queryByRole("alertdialog")).toBeNull();
     const retry = within(sheet).getByRole("button", { name: "重试" });
     expect(retry.classList.contains("border")).toBe(true);
@@ -774,8 +782,10 @@ describe("mobile routes and course interactions", () => {
     await waitFor(() => expect(sign.hasAttribute("disabled")).toBe(false));
     fireEvent.click(sign);
     expect(await within(sheet).findByRole("heading", { name: title })).toBeTruthy();
-    expect(startSignIn).toHaveBeenCalledTimes(1);
-    expect(finishSignInAnalytics.mock.calls).toEqual(status === 200 ? [[outcome]] : [[outcome, status]]);
+    expect(requestSignIn).toHaveBeenCalledTimes(1);
+    expect(finishSignInAnalytics.mock.calls).toEqual([[{
+      outcome, confirmation: "not_required", duration_ms: expect.any(Number),
+    }]]);
   });
 
   it("uses SSO logout from the account page", () => {

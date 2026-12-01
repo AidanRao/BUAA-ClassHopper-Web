@@ -3,10 +3,10 @@ import {
   addDays,
   courseTime,
   safeReturnTo,
+  signInWindowState,
   today,
   validDate,
   weekDates,
-  withinWindow,
 } from "../src/lib/dates";
 describe("Beijing dates and routing", () => {
   it("uses Shanghai for today and crosses week/month/year boundaries", () => {
@@ -32,12 +32,10 @@ describe("Beijing dates and routing", () => {
       classBeginTime: "2026-10-27 09:50:00",
       classEndTime: "2026-10-27 10:35:00",
     };
-    expect(withinWindow(course, Date.parse("2026-10-27T01:44:59.999Z"))).toBe(false);
-    expect(withinWindow(course, Date.parse("2026-10-27T01:45:00Z"))).toBe(true);
-    expect(withinWindow(course, Date.parse("2026-10-27T02:35:00Z"))).toBe(true);
-    expect(withinWindow(course, Date.parse("2026-10-27T02:35:00.001Z"))).toBe(
-      false,
-    );
+    expect(signInWindowState(course, Date.parse("2026-10-27T01:44:59.999Z"))).toBe("before");
+    expect(signInWindowState(course, Date.parse("2026-10-27T01:45:00Z"))).toBe("inside");
+    expect(signInWindowState(course, Date.parse("2026-10-27T02:35:00Z"))).toBe("inside");
+    expect(signInWindowState(course, Date.parse("2026-10-27T02:35:00.001Z"))).toBe("after");
   });
   it("keeps local return paths and rejects redirects, control characters and auth loops", () => {
     expect(safeReturnTo("/app/schedule/2026-10-27/123?x=1")).toBe(
