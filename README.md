@@ -56,7 +56,11 @@ App 必须在用户明确授权后调用 API Platform 的 `PUT /api/buaa-classho
 
 使用锁定版本 `@aidanrao/event-analytics@0.2.0`，浏览器直接向 `https://events.aidanrao.top/v1/events` 上报。设置公开构建变量 `VITE_ANALYTICS_APP_ID` 后启用；为空或不符合 1–64 位字母、数字、下划线及连字符的 ID 时关闭。`appVersion` 来自本项目 `package.json`，不使用 SDK 版本。修改该变量后需要重新构建并部署；不要填入密钥或沿用 SDK 的示例 App ID。
 
-采集宣传首页和 `/app` 的页面访问、可见停留、异常及交互点击，使用稳定的页面分类与主要操作标识。不采集隐私页、OAuth 回调页或仅用于跳转的入口路由。课程详情 Sheet 不产生额外页面访问。请求、性能、滚动、曝光及业务结果专用事件未开启；URL 不携带 query 或 hash，不读取表单值、请求体、请求头、姓名、邮箱等额外账号资料。异常消息与堆栈属于诊断内容，业务代码应避免将凭据写入异常。
+采集宣传首页和 `/app` 的页面访问、可见停留、异常及交互点击，使用稳定的页面分类与主要操作标识。不采集隐私页、OAuth 回调页或仅用于跳转的入口路由。课程详情 Sheet 不产生额外页面访问。自动请求、性能、滚动及通用元素曝光采集未开启。页面 URL 不携带 query 或 hash，统计事件不读取表单值、请求体、请求头、姓名或邮箱。异常消息与堆栈属于诊断内容，业务代码应避免将凭据写入异常。
+
+顶部文字横幅与课表图片广告上报 `ad_impression` 和 `ad_click`，使用广告投放 ID 和同次展示共用的 `show_id`。页面在前台且至少一半广告区域进入视口时计入曝光，图片广告还需加载成功。广告报表使用 public-api 的 `EVENT_ANALYTICS_APP_IDS` 映射查询，Web 构建变量需要与对应环境中 `buaa-classhopper` 的映射值一致。
+
+手动签到在开始执行请求时上报 `iclass_sign_started`，请求结束时上报 `iclass_sign_finished`。两者通过 `attempt_id` 关联，结果区分成功、已签到、失败和结果未确认，并记录耗时。不上传课程信息或服务端错误原文。
 
 每条事件携带持久化的浏览器标识 `identity.web_id`；`identity.user_id` 对应常见埋点中的 `user_unique_id`：未登录时使用 `web_id`，验证登录后使用 `profile.id`，退出或失效时恢复为原来的 `web_id`。`identity.anonymous_id` 与 `web_id` 相同，不生成第二个浏览器标识；标签页会话仍由 SDK 管理。浏览器标识按接收地址和 App ID 隔离保存在 localStorage，存储受限时退化为页面内存，清除站点数据后会重新生成。独立打开首页不会初始化 SSO，因此使用 `web_id` 作为用户身份。访客事件也计入用户数与留存；已经上报的访客事件不会自动合并到登录账号。
 

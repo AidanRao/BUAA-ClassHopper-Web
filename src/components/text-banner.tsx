@@ -2,10 +2,11 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import type { CSSProperties } from "react";
 import { api, httpUrl } from "@/lib/api";
+import { useAdTracking, type AdPlacement } from "@/lib/ad-analytics";
 
 interface TextBannerDelivery {
   format: string;
-  items: {
+  items: (AdPlacement & {
     targetUrl: string | null;
     showAdLabel?: boolean;
     content: {
@@ -15,7 +16,7 @@ interface TextBannerDelivery {
       backgroundColor?: string;
       textColor?: string;
     };
-  }[];
+  })[];
 }
 
 function bannerColorToCss(value: string | undefined) {
@@ -33,27 +34,34 @@ export function TextBanner() {
   });
 
   const item = data?.items?.[0];
-  if (isError || data?.format !== "banner" || item?.content?.presentation !== "text") return null;
-  const title = item.content.title?.trim();
-  if (!title) return null;
+  const title = item?.content?.title?.trim();
+  const placement = !isError && data?.format === "banner" && item?.content?.presentation === "text" && title
+    ? item
+    : undefined;
+  const { surface, trackClick } = useAdTracking<HTMLElement>("web-app-text-banner", placement, "banner", 0);
+  if (!placement) return null;
 
-  const target = httpUrl(item.targetUrl);
-  const buttonText = item.content.buttonText?.trim();
+  const target = httpUrl(placement.targetUrl);
+  const buttonText = placement.content.buttonText?.trim();
   const style = {
-    "--text-banner-background": bannerColorToCss(item.content.backgroundColor),
-    "--text-banner-color": bannerColorToCss(item.content.textColor),
+    "--text-banner-background": bannerColorToCss(placement.content.backgroundColor),
+    "--text-banner-color": bannerColorToCss(placement.content.textColor),
   } as CSSProperties;
   const body = (
     <>
-      {item.showAdLabel !== false && <span className="text-banner-label">广告</span>}
+      {placement.showAdLabel !== false && <span className="text-banner-label">广告</span>}
       <span className="text-banner-copy">{title}</span>
     </>
   );
 
   return (
-    <aside aria-label="文字广告">
+    <aside ref={surface} aria-label="文字广告">
       {target ? (
-        <a className="text-banner-row" style={style} href={target} target="_blank" rel="noopener noreferrer">
+        <a
+          className="text-banner-row" style={style} href={target} target="_blank" rel="noopener noreferrer"
+          onClick={trackClick}
+          onAuxClick={(event) => { if (event.button === 1) trackClick(); }}
+        >
           {body}
           {buttonText ? <span className="text-banner-action">{buttonText}</span>
             : <ChevronRight className="text-banner-arrow" size={16} aria-hidden="true" />}

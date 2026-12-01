@@ -14,6 +14,11 @@ import { focusManager, onlineManager, QueryClient, QueryClientProvider } from "@
 import { App } from "../src/App";
 import { SessionContext } from "../src/auth/context";
 import type { BrowserSession, SessionState } from "../src/auth/session";
+const { trackAd, startSignIn, finishSignInAnalytics } = vi.hoisted(() => ({
+  trackAd: vi.fn(), startSignIn: vi.fn(), finishSignInAnalytics: vi.fn(),
+}));
+vi.mock("../src/lib/analytics", () => ({ analytics: { trackAd, startSignIn } }));
+
 const course = {
   courseScheduleId: "one",
   courseId: "100",
@@ -46,6 +51,9 @@ beforeEach(() => {
   adDelivery = { format: "banner", items: [] };
   textAdDelivery = { format: "banner", items: [] };
   posts.length = 0;
+  trackAd.mockClear();
+  startSignIn.mockReset().mockReturnValue(finishSignInAnalytics);
+  finishSignInAnalytics.mockClear();
   beginLogin.mockReset().mockResolvedValue(undefined);
   completeLogin.mockReset();
   logout.mockReset();
@@ -158,6 +166,65 @@ function mount(
 describe("mobile routes and course interactions", () => {
   const callsTo = (path: string) => vi.mocked(fetch).mock.calls
     .filter(([input]) => String(input).includes(path)).length;
+
+  it("reports visible ad placements and associates clicks with their impressions", async () => {
+    const observers = new Map<Element, (ratio: number) => void>();
+    vi.stubGlobal("IntersectionObserver", class {
+      private target?: Element;
+      constructor(private readonly callback: IntersectionObserverCallback) {}
+      observe(target: Element) {
+        this.target = target;
+        observers.set(target, (intersectionRatio) => {
+          this.callback([{ isIntersecting: intersectionRatio > 0, intersectionRatio } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+        });
+      }
+      disconnect() {
+        if (this.target) observers.delete(this.target);
+      }
+    });
+    const targetUrl = "https://example.com/ad";
+    textAdDelivery = { format: "banner", items: [{
+      placementId: "text", targetUrl, content: { presentation: "text", title: "文字素材" },
+    }] };
+    adDelivery = { format: "carousel", items: ["first", "second"].map((placementId) => ({
+      placementId, targetUrl, content: { imageUrl: `https://example.com/${placementId}.png`, title: placementId },
+    })) };
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    const view = mount("/app/schedule/2026-10-27");
+    const text = await screen.findByRole("complementary", { name: "文字广告" });
+    const photo = await screen.findByRole("complementary", { name: "广告" });
+    const surface = photo.querySelector(".banner-surface")!;
+    await waitFor(() => expect(observers.size).toBe(2));
+    observers.get(text)!(1);
+    expect(trackAd).not.toHaveBeenCalled();
+    visibility.mockReturnValue("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+    observers.get(text)!(1);
+    fireEvent.click(within(text).getByRole("link"));
+    observers.get(surface)!(0.4);
+    expect(trackAd).toHaveBeenCalledTimes(2);
+    observers.get(surface)!(1);
+    expect(trackAd).toHaveBeenCalledTimes(2);
+    const first = within(photo).getByRole("img", { name: "first" });
+    Object.defineProperties(first, { complete: { value: true }, naturalWidth: { value: 400 } });
+    fireEvent.load(first);
+    fireEvent.click(within(photo).getByRole("link"));
+    fireEvent.click(within(photo).getByRole("button", { name: "下一张广告" }));
+    const second = within(photo).getByRole("img", { name: "second" });
+    Object.defineProperties(second, { complete: { value: true }, naturalWidth: { value: 400 } });
+    observers.get(surface)!(1);
+    expect(trackAd.mock.calls.map(([event, fields]) => [event, fields.slot_key, fields.placement_id])).toEqual([
+      ["ad_impression", "web-app-text-banner", "text"], ["ad_click", "web-app-text-banner", "text"],
+      ["ad_impression", "web-schedule-banner", "first"], ["ad_click", "web-schedule-banner", "first"],
+      ["ad_impression", "web-schedule-banner", "second"],
+    ]);
+    const shows = trackAd.mock.calls.map(([, fields]) => fields.show_id);
+    expect(shows[0]).toBe(shows[1]);
+    expect(shows[2]).toBe(shows[3]);
+    expect(new Set(shows).size).toBe(3);
+    view.unmount();
+    expect(observers.size).toBe(0);
+  });
 
   it.each([
     { targetUrl: "https://example.com/survey", buttonText: "参与问卷", showAdLabel: true },
@@ -624,6 +691,7 @@ describe("mobile routes and course interactions", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(screen.getByRole("dialog", { name: "矩阵理论与应用" })).toBeTruthy();
     expect(posts).toHaveLength(0);
+    expect(startSignIn).not.toHaveBeenCalled();
   });
 
   it("refreshes the schedule when a pending sign-in finishes after the sheet closes", async () => {
@@ -650,6 +718,8 @@ describe("mobile routes and course interactions", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     finish!();
     await waitFor(() => expect(document.querySelector(".course-status")?.textContent).toBe("已签到"));
+    expect(startSignIn).toHaveBeenCalledTimes(1);
+    expect(finishSignInAnalytics).toHaveBeenCalledWith("success");
   });
 
   it("shows the campus rejection with close and retry actions", async () => {
@@ -672,6 +742,7 @@ describe("mobile routes and course interactions", () => {
     fireEvent.click(await screen.findByRole("button", { name: "仍要签到" }));
     expect(await within(sheet).findByRole("heading", { name: "签到失败" })).toBeTruthy();
     expect(await within(sheet).findByText("签到时间有误！")).toBeTruthy();
+    expect(finishSignInAnalytics).toHaveBeenCalledWith("failure", 409);
     expect(screen.queryByRole("alertdialog")).toBeNull();
     const retry = within(sheet).getByRole("button", { name: "重试" });
     expect(retry.classList.contains("border")).toBe(true);
@@ -685,6 +756,26 @@ describe("mobile routes and course interactions", () => {
     await waitFor(() => expect(postSignIn).toHaveBeenCalledTimes(2));
     fireEvent.click(await within(sheet).findByRole("button", { name: "关闭" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it.each([
+    { outcome: "already_signed", title: "该课程已签到", status: 200, data: { alreadySigned: true } },
+    { outcome: "unknown", title: "签到结果未确认", status: 502, data: { reason: "SIGN_RESULT_UNKNOWN" } },
+  ])("records the $outcome sign-in result", async ({ outcome, title, status, data }) => {
+    vi.spyOn(Date, "now").mockReturnValue(insideSignWindow);
+    const original = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (!String(input).includes("sign-ins")) return original(input, init);
+      return Response.json({ code: status === 200 ? 1 : 0, data }, { status });
+    });
+    mount("/app/schedule/2026-10-27");
+    const sheet = await openCourse();
+    const sign = await within(sheet).findByRole("button", { name: "立即签到" });
+    await waitFor(() => expect(sign.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(sign);
+    expect(await within(sheet).findByRole("heading", { name: title })).toBeTruthy();
+    expect(startSignIn).toHaveBeenCalledTimes(1);
+    expect(finishSignInAnalytics.mock.calls).toEqual(status === 200 ? [[outcome]] : [[outcome, status]]);
   });
 
   it("uses SSO logout from the account page", () => {

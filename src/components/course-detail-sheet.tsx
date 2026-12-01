@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, CircleCheck, LoaderCircle } from "lucide-react";
 import { useSession } from "@/auth/context";
 import { api, ApiError } from "@/lib/api";
+import { analytics } from "@/lib/analytics";
 import { timeLabel, withinWindow } from "@/lib/dates";
 import type { Course, Schedule } from "@/lib/types";
 import { Button } from "@/components/ui/button";
@@ -16,6 +17,10 @@ import {
   Message,
 } from "@/components/feedback";
 import { scheduleKey, type useAuthorization } from "@/lib/iclass";
+
+function isSignResultUnknown(error: unknown) {
+  return !(error instanceof ApiError) || error.reason === "SIGN_RESULT_UNKNOWN";
+}
 
 export function CourseDetailSheet({ date, id, authorization, onClose, returnFocusTo }: {
   date: string;
@@ -39,14 +44,23 @@ export function CourseDetailSheet({ date, id, authorization, onClose, returnFocu
     retry: false,
   });
   const mutation = useMutation({
-    mutationFn: (course: Course) =>
-      api<{ alreadySigned: boolean }>("/v1/iclass/sign-ins", manager, {
-        method: "POST",
-        body: JSON.stringify({
-          date,
-          courseScheduleId: course.courseScheduleId,
-        }),
-      }),
+    mutationFn: async (course: Course) => {
+      const finish = analytics?.startSignIn();
+      try {
+        const result = await api<{ alreadySigned: boolean }>("/v1/iclass/sign-ins", manager, {
+          method: "POST",
+          body: JSON.stringify({
+            date,
+            courseScheduleId: course.courseScheduleId,
+          }),
+        });
+        finish?.(result.alreadySigned ? "already_signed" : "success");
+        return result;
+      } catch (error) {
+        finish?.(isSignResultUnknown(error) ? "unknown" : "failure", error instanceof ApiError ? error.status : undefined);
+        throw error;
+      }
+    },
     retry: false,
     onSettled: () => {
       void client.invalidateQueries({ queryKey: key });
@@ -114,8 +128,7 @@ export function CourseDetailSheet({ date, id, authorization, onClose, returnFocu
       <Button className="w-full" onClick={onClose}>关闭</Button>,
     );
   if (mutation.isError) {
-    const resultUnknown = !(mutation.error instanceof ApiError) ||
-      mutation.error.reason === "SIGN_RESULT_UNKNOWN";
+    const resultUnknown = isSignResultUnknown(mutation.error);
     return renderSheet(
       <Message
         className="course-sign-message"

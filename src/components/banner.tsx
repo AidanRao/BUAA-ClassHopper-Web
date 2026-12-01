@@ -2,15 +2,15 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, httpUrl } from "@/lib/api";
+import { useAdTracking, type AdPlacement } from "@/lib/ad-analytics";
 
 interface Delivery {
   format: string;
-  items: {
-    placementId: string;
+  items: (AdPlacement & {
     targetUrl: string | null;
     showAdLabel?: boolean;
     content: { imageUrl: string | null; title: string };
-  }[];
+  })[];
 }
 
 type SlideDirection = "next" | "previous";
@@ -60,6 +60,9 @@ export function Banner() {
   const next = slides[index + 1] ?? slides[0];
   const nextPlacementId = next?.item.placementId;
   const currentPlacementId = slide?.item.placementId;
+  const { surface, trackClick } = useAdTracking<HTMLDivElement>(
+    "web-schedule-banner", slide?.item, isCarousel ? "carousel" : "banner", index, slide?.image,
+  );
 
   useEffect(() => {
     if (!hasMultipleSlides || !rotationEnabled || imageHovered || !nextPlacementId) return;
@@ -121,7 +124,7 @@ export function Banner() {
       }}
       onPointerLeave={() => setImageHovered(false)}
     >
-      <div className="banner-surface" data-direction={transition?.direction}>
+      <div ref={surface} className="banner-surface" data-direction={transition?.direction}>
         {slides.map(({ item, image }, position) => {
           const isCurrent = position === index;
           const isLeaving = transition?.previousPlacementId === item.placementId;
@@ -153,6 +156,8 @@ export function Banner() {
               {...attributes}
               ref={isCurrent ? linkRef : undefined}
               href={target}
+              onClick={isCurrent ? trackClick : undefined}
+              onAuxClick={isCurrent ? (event) => { if (event.button === 1) trackClick(); } : undefined}
               target="_blank"
               rel="noopener noreferrer"
             >

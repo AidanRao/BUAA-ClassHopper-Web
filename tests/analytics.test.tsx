@@ -386,6 +386,54 @@ describe("Web analytics integration with the installed SDK", () => {
     expect(events()[1].properties.message).toBe("Initial render failed");
   });
 
+  it("queues ad events during restoration and keeps the ad report dimensions", async () => {
+    history.replaceState(null, "", "/app/schedule/2026-12-01");
+    localStorage.setItem("classhopper.session.v1", JSON.stringify({ subject: "user-1", refreshToken: "old-refresh" }));
+    const session = new BrowserSession({ ssoIssuer: "https://sso.example.com", clientId: "classhopper" });
+    const reporter = create();
+    const restoration = session.initialize();
+    reporter.bindSession(session, restoration);
+    reporter.visit(location.pathname);
+    const ad = { ads_app_id: "buaa-classhopper", placement_id: "placement", show_id: "display" };
+    reporter.trackAd("ad_impression", ad);
+    reporter.trackAd("ad_click", ad);
+    await reporter.flush();
+    expect(events()).toEqual([]);
+    await restoration;
+    await reporter.flush();
+    expect(events().slice(1)).toMatchObject(["ad_impression", "ad_click"].map((event_name) => ({
+      event_name, properties: { ...ad, page_id: "schedule", schema_version: 1 },
+    })));
+    expect(batches.every((batch) => batch.identity.user_id === "user-1")).toBe(true);
+  });
+
+  it("correlates sign-in attempts and attaches the result to the initiating account", async () => {
+    history.replaceState(null, "", "/app/schedule/2026-12-01");
+    localStorage.setItem("classhopper.session.v1", JSON.stringify({ subject: "user-1", refreshToken: "old-refresh" }));
+    const session = new BrowserSession({ ssoIssuer: "https://sso.example.com", clientId: "classhopper" });
+    const reporter = create();
+    reporter.bindSession(session);
+    await session.initialize();
+    reporter.visit(location.pathname);
+    const finish = reporter.startSignIn()!;
+    session.clear();
+    finish("unknown", 502);
+    click("signed-out-click");
+    await reporter.flush();
+    const signs = batches.flatMap((batch) => batch.events
+      .filter((event) => event.event_name.startsWith("iclass_sign_"))
+      .map((event) => ({ ...event, userId: batch.identity.user_id })));
+    const attemptId = signs[0].properties.attempt_id;
+    expect(attemptId).toBeTruthy();
+    expect(signs).toMatchObject([
+      { event_name: "iclass_sign_started", userId: "user-1", properties: { attempt_id: attemptId } },
+      { event_name: "iclass_sign_finished", userId: "user-1", properties: {
+        attempt_id: attemptId, outcome: "unknown", http_status: 502, duration_ms: expect.any(Number),
+      } },
+    ]);
+    expect(clicks()[0].identity.user_id).toBe(clicks()[0].identity.web_id);
+  });
+
   it("contains collector startup failures and delivery rejection", async () => {
     const reporter = create();
     vi.spyOn(Analytics.prototype, "startAutoTracking").mockImplementationOnce(() => { throw new Error("unsupported browser"); });

@@ -150,13 +150,17 @@ export class WebAnalytics {
 
   trackAd(name: "ad_impression" | "ad_click", properties: JsonObject) {
     const page = pageForPath(window.location.pathname);
-    if (!this.enabled || !page) return;
-    const fields = { ...properties, page_id: page.pageId, schema_version: 1 };
-    if (this.restoringSession) {
-      if (this.pendingAdEvents.length < 100) this.pendingAdEvents.push({ name, properties: fields });
-      return;
-    }
-    this.safely(() => this.sdk.track(name, fields));
+    if (!page) return;
+    this.safely(() => {
+      this.ensureWebId();
+      this.updateIdentity();
+      const fields = { ...properties, page_id: page.pageId, schema_version: 1 };
+      if (this.restoringSession) {
+        if (this.pendingAdEvents.length < 100) this.pendingAdEvents.push({ name, properties: fields });
+      } else {
+        this.sdk.track(name, fields);
+      }
+    });
   }
 
   startSignIn(): ((outcome: SignInOutcome, status?: number) => void) | undefined {
