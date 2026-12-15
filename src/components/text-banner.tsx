@@ -1,7 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
+import { useAdSlot } from "@/lib/ads";
 import { ChevronRight } from "lucide-react";
 import type { CSSProperties } from "react";
-import { api, httpUrl } from "@/lib/api";
+import { httpUrl } from "@/lib/api";
 import { useAdTracking, type AdPlacement } from "@/lib/ad-analytics";
 
 interface TextBannerDelivery {
@@ -25,13 +25,7 @@ function bannerColorToCss(value: string | undefined) {
 }
 
 export function TextBanner() {
-  const { data, isError } = useQuery({
-    queryKey: ["public", "app-text-banner"],
-    queryFn: ({ signal }) =>
-      api<TextBannerDelivery>("/ads/slots/web-app-text-banner", undefined, { signal }),
-    staleTime: 300_000,
-    retry: false,
-  });
+  const { data, isError } = useAdSlot<TextBannerDelivery>("web-app-text-banner");
 
   const item = data?.items?.[0];
   const title = item?.content?.title?.trim();

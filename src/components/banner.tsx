@@ -1,7 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
+import { useAdSlot } from "@/lib/ads";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { api, httpUrl } from "@/lib/api";
+import { httpUrl } from "@/lib/api";
 import { useAdTracking, type AdPlacement } from "@/lib/ad-analytics";
 
 interface Delivery {
@@ -25,13 +25,11 @@ const rotationIntervalMs = 6_000;
 const manualRotationDelayMs = 10_000;
 
 export function Banner() {
-  const { data } = useQuery({
-    queryKey: ["public", "schedule-banner"],
-    queryFn: ({ signal }) =>
-      api<Delivery>("/ads/slots/web-schedule-banner", undefined, { signal }),
-    staleTime: 300_000,
-    retry: false,
-  });
+  const { data } = useAdSlot<Delivery>("web-schedule-banner");
+  return data ? <BannerContent data={data} /> : null;
+}
+
+function BannerContent({ data }: { data: Delivery }) {
   const [selection, setSelection] = useState<SlideSelection | null>(null);
   const [failedImages, setFailedImages] = useState<Set<string>>(() => new Set());
   const [rotationEnabled] = useState(

@@ -48,6 +48,21 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe("persistent PKCE session", () => {
+  it("reads an available token without refreshing or clearing at the 30s boundary", async () => {
+    const session = manager();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(10_000);
+    try {
+      expect(session.peekAccessToken()).toBeUndefined();
+      localStorage.setItem(storageKey, JSON.stringify({ refreshToken: "old", subject: profile.id }));
+      await session.initialize();
+      clock.mockReturnValue(10_000 + 1_770_000 - 1);
+      expect(session.peekAccessToken()).toBe("new-access");
+      clock.mockReturnValue(10_000 + 1_770_000);
+      expect(session.peekAccessToken()).toBeUndefined();
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(session.snapshot().phase).toBe("ready");
+    } finally { clock.mockRestore(); }
+  });
   it("clears local credentials and user caches before opening SSO logout", async () => {
     localStorage.setItem(
       storageKey,

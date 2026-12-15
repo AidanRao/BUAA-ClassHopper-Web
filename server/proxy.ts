@@ -46,9 +46,8 @@ export async function handleProxy(
   }
   const token = path === "/oauth/token",
     userinfo = path === "/oauth/userinfo";
-  const anonymous = new RegExp(
-    `^${base}/(?:announcement(?:/[^/]+)?|ads/slots/(?:web-schedule-banner|web-app-text-banner))$`,
-  ).test(path);
+  const announcement = new RegExp(`^${base}/announcement(?:/[^/]+)?$`).test(path);
+  const ad = path === `${base}/ads/slots/web-schedule-banner` || path === `${base}/ads/slots/web-app-text-banner`;
   const authorization = path === `${base}/v1/iclass/authorization`;
   const schedules = path === `${base}/v1/iclass/course-schedules`;
   const signs = path === `${base}/v1/iclass/sign-ins`;
@@ -57,7 +56,8 @@ export async function handleProxy(
   if (
     !token &&
     !userinfo &&
-    !anonymous &&
+    !announcement &&
+    !ad &&
     !authorization &&
     !schedules &&
     !signs
@@ -83,8 +83,9 @@ export async function handleProxy(
       ),
     );
     const headers = new Headers({ Accept: "application/json" });
-    if (!anonymous && !token && request.headers.has("Authorization"))
-      headers.set("Authorization", request.headers.get("Authorization")!);
+    const auth = request.headers.get("Authorization");
+    if (!announcement && !token && auth && (!ad || /^Bearer [^\s]+$/i.test(auth)))
+      headers.set("Authorization", auth);
     let body: string | undefined;
     if (token || signs) {
       const chunks: Uint8Array[] = [];

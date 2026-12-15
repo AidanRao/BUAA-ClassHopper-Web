@@ -25,7 +25,7 @@ afterEach(() => vi.unstubAllGlobals());
 const request = (path: string, init?: RequestInit) =>
   new Request(origin + path, init);
 describe("fixed upstream same-origin proxy", () => {
-  it("strips credentials from anonymous announcements and advertisements", async () => {
+  it("only forwards optional Bearer for allowed ad slots, never cookies", async () => {
     for (const path of [
       "/api/buaa-classhopper/announcement?page=2",
       "/api/buaa-classhopper/ads/slots/web-schedule-banner",
@@ -37,12 +37,16 @@ describe("fixed upstream same-origin proxy", () => {
         }),
         env,
       );
-      expect(new Headers(sent.at(-1)!.init.headers).has("Authorization")).toBe(
-        false,
+      expect(new Headers(sent.at(-1)!.init.headers).get("Authorization")).toBe(
+        path.includes("/ads/") ? "Bearer private" : null,
       );
       expect(new Headers(sent.at(-1)!.init.headers).has("Cookie")).toBe(false);
       expect(result!.headers.has("Set-Cookie")).toBe(false);
       expect(result!.headers.get("Cache-Control")).toBe("no-store");
+    }
+    for (const headers of [new Headers(), new Headers({ Authorization: "Basic invalid" })]) {
+      await handleProxy(request("/api/buaa-classhopper/ads/slots/web-schedule-banner", { headers }), env);
+      expect(new Headers(sent.at(-1)!.init.headers).has("Authorization")).toBe(false);
     }
     expect(sent[0].url).toBe(
       "https://api.example.com/api/buaa-classhopper/announcement?page=2",
@@ -99,6 +103,10 @@ describe("fixed upstream same-origin proxy", () => {
         env,
       );
     expect((await call(form.toString()))!.status).toBe(200);
+    for (const headers of [new Headers(), new Headers({ Authorization: "Basic invalid" })]) {
+      await handleProxy(request("/api/buaa-classhopper/ads/slots/web-schedule-banner", { headers }), env);
+      expect(new Headers(sent.at(-1)!.init.headers).has("Authorization")).toBe(false);
+    }
     expect(sent[0].url).toBe("https://sso.example.com/oauth/token");
     expect(new Headers(sent[0].init.headers).has("Cookie")).toBe(false);
     expect((await call(form.toString() + "&client_secret=bad"))!.status).toBe(

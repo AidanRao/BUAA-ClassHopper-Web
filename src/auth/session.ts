@@ -95,7 +95,7 @@ export class BrowserSession {
   }
   private accept(value: Access, broadcast = true) {
     const previous = this.state.profile?.id;
-    if (previous && previous !== value.profile.id) this.onIdentityChange();
+    if (previous !== value.profile.id) this.onIdentityChange();
     this.access = value;
     this.publish({ phase: "ready", profile: value.profile, error: null });
     if (broadcast) this.channel?.postMessage({ type: "ready", access: value });
@@ -209,9 +209,13 @@ export class BrowserSession {
     });
     return data.access_token;
   }
+  // Optional requests must never rotate credentials or clear the session.
+  peekAccessToken(): string | undefined {
+    return this.access && this.access.expiresAt > Date.now() ? this.access.token : undefined;
+  }
   async token(force = false): Promise<string> {
-    if (!force && this.access && this.access.expiresAt > Date.now())
-      return this.access.token;
+    const valid = this.peekAccessToken();
+    if (!force && valid) return valid;
     if (this.pending) return this.pending;
     const priorToken = this.access?.token;
     const refresh = async () => {

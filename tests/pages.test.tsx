@@ -121,6 +121,7 @@ function mount(
   path: string,
   phase: SessionState["phase"] = "ready",
   profile: SessionState["profile"] = { id: "user-1" },
+  tokenAvailable = true,
 ) {
   let state: SessionState = {
     phase,
@@ -135,6 +136,7 @@ function mount(
     },
     snapshot: () => state,
     token: async () => "user-token",
+    peekAccessToken: () => tokenAvailable && state.profile ? `ad-${state.profile.id}` : undefined,
     clear: vi.fn(),
     logout,
     begin: beginLogin,
@@ -166,6 +168,63 @@ function mount(
 describe("mobile routes and course interactions", () => {
   const callsTo = (path: string) => vi.mocked(fetch).mock.calls
     .filter(([input]) => String(input).includes(path)).length;
+
+  it("requests ads anonymously when a restored profile has no valid access token", async () => {
+    mount("/app", "ready", { id: "expired" }, false);
+    await waitFor(() => expect(callsTo("/ads/slots/web-schedule-banner")).toBeGreaterThan(0));
+    expect(callsTo("/ads/slots/web-app-text-banner")).toBeGreaterThan(0);
+    for (const [input, init] of vi.mocked(fetch).mock.calls) {
+      if (String(input).includes("/ads/slots/")) expect(new Headers(init?.headers).has("Authorization")).toBe(false);
+    }
+    expect(callsTo("/oauth/token")).toBe(0);
+  });
+
+  it("scopes both ad slots to restored, switched and signed-out sessions", async () => {
+    const view = mount("/app", "loading");
+    const requests = (slot: string) => vi.mocked(fetch).mock.calls.filter(([input]) => String(input).endsWith("/ads/slots/" + slot));
+    const slots = ["web-app-text-banner", "web-schedule-banner"];
+    for (const slot of slots) expect(requests(slot)).toHaveLength(0);
+    for (const id of ["first", "second", null]) {
+      act(() => view.setSession(id ? { phase: "ready", profile: { id }, error: null } : { phase: "guest", profile: null, error: null }));
+      for (const slot of slots) {
+        await waitFor(() => {
+          const last = requests(slot).at(-1);
+          expect(last).toBeDefined();
+          expect(new Headers(last?.[1]?.headers).get("Authorization")).toBe(id ? `Bearer ad-${id}` : null);
+        });
+      }
+    }
+  });
+
+  it("drops an old ad response after switching accounts and clears visible ads on logout", async () => {
+    const banner = (title: string) => ({ format: "banner", items: [{
+      placementId: title, targetUrl: null, content: { presentation: "text", title },
+    }] });
+    const original = vi.mocked(fetch).getMockImplementation()!;
+    let finish!: (r: Response) => void;
+    const delayed = new Promise<Response>(resolve => { finish = resolve; });
+    const signals: AbortSignal[] = [];
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (String(input).endsWith("/ads/slots/web-app-text-banner") &&
+          new Headers(init?.headers).get("Authorization") === "Bearer ad-user-1") {
+        signals.push(init!.signal!);
+        return delayed;
+      }
+      return original(input, init);
+    });
+    const view = mount("/app/account");
+    await waitFor(() => expect(signals.length).toBeGreaterThan(0));
+    textAdDelivery = banner("第二个账号的广告");
+    act(() => view.setSession({ phase: "ready", profile: { id: "second" }, error: null }));
+    expect(await screen.findByText("第二个账号的广告")).toBeTruthy();
+    expect(signals.every(signal => signal.aborted)).toBe(true);
+    await act(async () => finish(Response.json({ code: 1, data: banner("过期广告") })));
+    expect(screen.queryByText("过期广告")).toBeNull();
+    textAdDelivery = banner("匿名广告");
+    act(() => view.setSession({ phase: "guest", profile: null, error: null }));
+    expect(screen.queryByText("第二个账号的广告")).toBeNull();
+    expect(await screen.findByText("匿名广告")).toBeTruthy();
+  });
 
   it("reports visible ad placements and associates clicks with their impressions", async () => {
     const observers = new Map<Element, (ratio: number) => void>();

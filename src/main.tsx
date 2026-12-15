@@ -43,8 +43,10 @@ async function start() {
     },
   });
   session.onIdentityChange = () => {
-    void queries.cancelQueries({ queryKey: ["private"] });
-    queries.removeQueries({ queryKey: ["private"] });
+    for (const key of ["private", "ads"]) {
+      void queries.cancelQueries({ queryKey: [key] });
+      queries.removeQueries({ queryKey: [key] });
+    }
   };
   const restoration = location.pathname !== "/oauth/callback" ? session.initialize() : undefined;
   analytics?.bindSession(session, restoration);

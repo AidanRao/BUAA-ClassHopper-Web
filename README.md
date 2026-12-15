@@ -24,7 +24,7 @@ npm run dev
 | `API_PLATFORM_BASE_URL` | 固定 API Platform 源地址；本地允许 loopback HTTP |
 | `VITE_ANALYTICS_APP_ID` | 公开的事件统计应用 ID；构建时读取，留空关闭统计 |
 
-生产配置由 Vercel Function 的 `/app-config` 在运行时返回公开的 issuer 和 client ID，浏览器不读取服务端密钥。`/oauth/token`、`/oauth/userinfo` 和允许的 `/api/buaa-classhopper/...` 请求通过固定目标代理；不提供任意 URL、管理 API 或登录 Cookie 转发。公告和广告代理明确移除 Authorization 和 Cookie。
+生产配置由 Vercel Function 的 `/app-config` 在运行时返回公开的 issuer 和 client ID，浏览器不读取服务端密钥。`/oauth/token`、`/oauth/userinfo` 和允许的 `/api/buaa-classhopper/...` 请求通过固定目标代理；不提供任意 URL、管理 API 或登录 Cookie 转发。公告代理移除 Authorization。广告代理只为已接入的两个广告位转发可选的 Bearer 凭证。两者均不转发 Cookie。
 
 ## 路由和业务
 
@@ -47,6 +47,8 @@ App 必须在用户明确授权后调用 API Platform 的 `PUT /api/buaa-classho
 签到前由 API Platform 再次核对该用户对应日期的课表。正常签到时段为北京时间课前 10 分钟到课程结束，时段外需要用户确认后尝试；结果不明先刷新课表，不自动重放 POST。
 
 ## 广告
+
+两个广告位在会话恢复结束后读取当前有效的 SSO Access Token，沿用提前 30 秒失效的判断。广告请求不刷新令牌、不重试认证、不清除登录状态。登录、退出或换号时清理旧广告查询并按新身份请求。平台仅以验证后的 SSO ID 匹配人群，缺失或无效凭证按匿名处理，可命中「不在人群中」投放。
 
 在 API Platform 的 `buaa-classhopper` 下创建 `web-schedule-banner`，并配置图片素材、活动与投放。周历下方支持 `banner`（展示首条投放）和 `carousel`（按接口顺序每 6 秒切换，手动切换后等待 10 秒再播放下一张）。`showAdLabel` 按投放控制「广告」角标，缺省时显示。图片加载失败时跳过该素材，无可用图片时隐藏广告位。图片与目标链接仅使用 HTTP/HTTPS。可交互广告链接参与通用点击统计。
 
