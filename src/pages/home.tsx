@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import "./home.css";
 
 const androidDownloadUrl =
-  "https://app-releases.aidanrao.top/buaa-classhopper/android/releases/1.5.6/app-release.apk";
+  "https://app-releases.aidanrao.top/buaa-classhopper/android/releases/1.6.8/app-release.apk";
 
 // Keep source dimensions so supplied screenshots are displayed without cropping.
 const homeImages = {
